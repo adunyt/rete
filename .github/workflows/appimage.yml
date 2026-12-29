@@ -1,0 +1,135 @@
+name: AppImage
+
+on:
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build AppImage
+    runs-on: ubuntu-latest
+    # The oldest distro we support: the AppImage's glibc floor comes from here.
+    container: ubuntu:22.04
+
+    steps:
+    - name: Install build dependencies
+      run: |
+        apt-get update
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          gcc \
+          libc6-dev \
+          pkg-config \
+          make \
+          curl \
+          git \
+          ca-certificates \
+          file \
+          desktop-file-utils \
+          libwayland-dev \
+          libx11-dev \
+          libx11-xcb-dev \
+          libxkbcommon-x11-dev \
+          libgles2-mesa-dev \
+          libegl1-mesa-dev \
+          libffi-dev \
+          libxcursor-dev \
+          libvulkan-dev
+
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    # The workspace is owned by the runner user, not by the container's root, and go build reads VCS info through git.
+    - name: Trust workspace
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+    - name: Set up Go
+      uses: ./.github/actions/setup-go-dl
+      with:
+        go-version-file: go.mod
+
+    - name: Build AppImage
+      run: make appimage
+
+    - name: Upload AppImage
+      uses: actions/upload-artifact@v7
+      with:
+        name: appimage
+        path: bin/Rete-x86_64.AppImage
+        if-no-files-found: error
+
+  compat:
+    name: Smoke test (${{ matrix.image }})
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            install: &apt_install >-
+              apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+              libwayland-client0 libwayland-cursor0 libwayland-egl1 libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+              libxkbcommon0 libxkbcommon-x11-0 libx11-6 libx11-xcb1 libxcursor1 libxfixes3 libvulkan1
+              xvfb weston x11-utils
+          - image: ubuntu:24.04
+            install: *apt_install
+          - image: debian:12
+            install: *apt_install
+          - image: fedora:latest
+            install: >-
+              dnf install -y --setopt=install_weak_deps=False
+              libwayland-client libwayland-cursor libwayland-egl libglvnd-egl libglvnd-gles mesa-libEGL mesa-dri-drivers
+              libxkbcommon libxkbcommon-x11 libX11 libX11-xcb libXcursor libXfixes vulkan-loader
+              xorg-x11-server-Xvfb weston xwininfo
+          - image: archlinux:latest
+            install: >-
+              pacman -Syu --noconfirm --needed
+              wayland libglvnd mesa libxkbcommon libxkbcommon-x11 libx11 libxcursor libxfixes vulkan-icd-loader
+              xorg-server-xvfb weston xorg-xwininfo
+          - image: opensuse/tumbleweed
+            install: >-
+              zypper --non-interactive --gpg-auto-import-keys refresh && zypper --non-interactive install --no-recommends
+              libwayland-client0 libwayland-cursor0 libwayland-egl1 libglvnd Mesa-libEGL1 Mesa-dri
+              libxkbcommon0 libxkbcommon-x11-0 libX11-6 libX11-xcb1 libXcursor1 libXfixes3 libvulkan1
+              xorg-x11-server-Xvfb weston xwininfo tar gzip
+
+    steps:
+    - name: Install runtime and test packages
+      run: ${{ matrix.install }}
+
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Download AppImage
+      uses: actions/download-artifact@v8
+      with:
+        name: appimage
+
+    - name: Smoke test
+      run: bash tools/appimage/smoke.sh Rete-x86_64.AppImage
+
+  release:
+    name: Attach AppImage to release
+    needs: compat
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download AppImage
+      uses: actions/download-artifact@v8
+      with:
+        name: appimage
+
+    - name: Upload to release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: ${{ github.event.release.tag_name }}
+      run: gh release upload "$TAG" Rete-x86_64.AppImage --clobber

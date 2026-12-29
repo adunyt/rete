@@ -30,6 +30,14 @@ wayland-client wayland-cursor wayland-egl egl x11 x11-xcb xcursor xfixes xkbcomm
 
 For Debian/Ubuntu see the `apt-get install` list in the "Install dependencies" step of [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
+### Linux AppImage
+
+```
+make appimage
+```
+
+Produces `bin/Rete-<arch>.AppImage` with Wayland and X11 support. On the first run it downloads [appimagetool](https://github.com/AppImage/appimagetool) into `build/`, so `curl` is required. The AppImage runs on systems with a glibc not older than the one on the build machine; build on the oldest distribution you want to support.
+
 ### Windows release build
 
 ```

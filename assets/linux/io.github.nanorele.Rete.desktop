@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rete
+Exec=rete
+Icon=io.github.nanorele.Rete
+StartupWMClass=io.github.nanorele.Rete
+Terminal=false
+Categories=Development;
